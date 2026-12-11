@@ -1,0 +1,21 @@
+[pytest]
+pythonpath = backend
+testpaths = backend/tests
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Environment variables
+.env
+
+# Database
+*.db
+
+# Testing
+.pytest_cache/
+
+# IDE
+.vscode/
