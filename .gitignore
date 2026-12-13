@@ -1,6 +1,4 @@
-[pytest]
-pythonpath = backend
-testpaths = backend/tests
+
 
 # Python
 __pycache__/
@@ -19,3 +17,6 @@ venv/
 
 # IDE
 .vscode/
+
+node_modules/
+dist/

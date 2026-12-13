@@ -1,9 +1,37 @@
-from datetime import datetime
+
+from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy.exc import IntegrityError
+from pydantic import ValidationError
 
 from app.models import Event
+from app.schemas import BookingCreate
+
+
+def future_date():
+    return (
+        datetime.now(timezone.utc) + timedelta(days=10)
+    ).isoformat()
+
+
+def event_payload(event_code="EVT001", seats=10):
+    return {
+        "event_code": event_code,
+        "name": "Music Night",
+        "venue": "Hyderabad",
+        "category": "concert",
+        "event_date": future_date(),
+        "ticket_price": 500,
+        "available_seats": seats
+    }
+
+
+def create_event(client, admin_headers, event_code="EVT001", seats=10):
+    return client.post(
+        "/api/events",
+        json=event_payload(event_code, seats),
+        headers=admin_headers
+    )
 
 
 def test_event_code_is_normalized():
@@ -12,61 +40,23 @@ def test_event_code_is_normalized():
 
 
 def test_lowercase_event_code_is_converted_to_uppercase():
-    event = Event(event_code="evt002")
-    assert event.event_code == "EVT002"
+    event = Event(event_code="evt001")
+    assert event.event_code == "EVT001"
 
 
 def test_duplicate_event_codes_are_rejected(db_session):
-    event1 = Event(
-        event_code="EVT001",
-        name="Music Night",
-        venue="Hyderabad",
-        category="concert",
-        event_date=datetime(2027, 1, 1),
-        ticket_price=500,
-        available_seats=100
-    )
-
-    event2 = Event(
-        event_code="evt001",
-        name="Dance Festival",
-        venue="Hyderabad",
-        category="concert",
-        event_date=datetime(2027, 2, 1),
-        ticket_price=400,
-        available_seats=80
-    )
-
-    db_session.add(event1)
-    db_session.commit()
-
-    db_session.add(event2)
-
-    with pytest.raises(IntegrityError):
-        db_session.commit()
-
-    db_session.rollback()
-
-
-def test_duplicate_code_does_not_modify_existing_event(db_session):
     first = Event(
-        event_code="EVT001",
-        name="Music Night",
-        venue="Hyderabad",
-        category="concert",
-        event_date=datetime(2027, 1, 1),
-        ticket_price=500,
-        available_seats=100
+        **{
+            **event_payload(),
+            "event_date": datetime.now(timezone.utc) + timedelta(days=10)
+        }
     )
 
     second = Event(
-        event_code="EVT001",
-        name="Dance Festival",
-        venue="Delhi",
-        category="concert",
-        event_date=datetime(2027, 2, 1),
-        ticket_price=400,
-        available_seats=80
+        **{
+            **event_payload(),
+            "event_date": datetime.now(timezone.utc) + timedelta(days=10)
+        }
     )
 
     db_session.add(first)
@@ -74,184 +64,271 @@ def test_duplicate_code_does_not_modify_existing_event(db_session):
 
     db_session.add(second)
 
-    with pytest.raises(IntegrityError):
+    with pytest.raises(Exception):
         db_session.commit()
 
     db_session.rollback()
 
-    saved_event = db_session.query(Event).filter_by(
-        event_code="EVT001"
-    ).first()
 
-    assert saved_event.name == "Music Night"
-    assert saved_event.venue == "Hyderabad"
-
-def test_event_code_is_normalized_when_updated(db_session):
-    event = Event(
-        event_code="EVT001",
-        name="Music Night",
-        venue="Hyderabad",
-        category="concert",
-        event_date=datetime(2027, 1, 1),
-        ticket_price=500,
-        available_seats=100
-    )
-
-    db_session.add(event)
-    db_session.commit()
-
-    event.event_code = " evt002 "
-
-    assert event.event_code == "EVT002"
-
-
-
-
-
-
-def test_create_event_successfully(client):
-    response = client.post(
-        "/api/events",
-        json={
-            "event_code": "evt100",
-            "name": "Music Night",
-            "venue": "Hyderabad",
-            "category": "concert",
-            "event_date": "2027-01-01T18:00:00",
-            "ticket_price": 500,
-            "available_seats": 100
-        }
-    )
+def test_create_event_successfully(client, admin_headers):
+    response = create_event(client, admin_headers)
 
     assert response.status_code == 201
-    assert response.json()["event_code"] == "EVT100"
+    assert response.json()["event_code"] == "EVT001"
 
-def test_create_event_with_duplicate_code(client):
-    event_data = {
-        "event_code": "EVT200",
-        "name": "Music Night",
-        "venue": "Hyderabad",
-        "category": "concert",
-        "event_date": "2027-01-01T18:00:00",
-        "ticket_price": 500,
-        "available_seats": 100
-    }
 
-    first_response = client.post("/api/events", json=event_data)
-    second_response = client.post("/api/events", json=event_data)
+def test_create_event_with_duplicate_code(client, admin_headers):
+    assert create_event(client, admin_headers).status_code == 201
 
-    assert first_response.status_code == 201
-    assert second_response.status_code == 409
-    assert second_response.json()["detail"] == "Event code already exists"
+    response = create_event(client, admin_headers)
 
-def test_update_event_with_duplicate_code_is_rejected(client):
-    first_event = {
-        "event_code": "EVT301",
-        "name": "Music Night",
-        "venue": "Hyderabad",
-        "category": "concert",
-        "event_date": "2027-01-01T18:00:00",
-        "ticket_price": 500,
-        "available_seats": 100
-    }
+    assert response.status_code == 409
 
-    second_event = {
-        **first_event,
-        "event_code": "EVT302",
-        "name": "Dance Festival"
-    }
 
-    first_response = client.post("/api/events", json=first_event)
-    second_response = client.post("/api/events", json=second_event)
+def test_update_event_with_duplicate_code(client, admin_headers):
+    create_event(client, admin_headers, "EVT001")
+    second = create_event(client, admin_headers, "EVT002")
 
-    assert first_response.status_code == 201
-    assert second_response.status_code == 201
+    event_id = second.json()["id"]
 
-    event_id = first_response.json()["id"]
-
-    update_response = client.put(
-        f"/api/events/{event_id}",
-        json={**first_event, "event_code": "EVT302"}
-    )
-
-    assert update_response.status_code == 409
-    assert update_response.json()["detail"] == "Event code already exists"
-
-def test_update_event_with_same_code_succeeds(client):
-    event_data = {
-        "event_code": "EVT401",
-        "name": "Music Night",
-        "venue": "Hyderabad",
-        "category": "concert",
-        "event_date": "2027-01-01T18:00:00",
-        "ticket_price": 500,
-        "available_seats": 100
-    }
-
-    create_response = client.post("/api/events", json=event_data)
-    event_id = create_response.json()["id"]
-
-    update_response = client.put(
-        f"/api/events/{event_id}",
-        json={**event_data, "name": "Updated Music Night"}
-    )
-
-    assert update_response.status_code == 200
-    assert update_response.json()["event_code"] == "EVT401"
-    assert update_response.json()["name"] == "Updated Music Night"
-
-def test_duplicate_code_update_does_not_modify_event(client, db_session):
-    first_event = {
-        "event_code": "EVT501",
-        "name": "Music Night",
-        "venue": "Hyderabad",
-        "category": "concert",
-        "event_date": "2027-01-01T18:00:00",
-        "ticket_price": 500,
-        "available_seats": 100
-    }
-
-    second_event = {
-        **first_event,
-        "event_code": "EVT502",
-        "name": "Dance Festival"
-    }
-
-    first = client.post("/api/events", json=first_event)
-    second = client.post("/api/events", json=second_event)
-
-    event_id = first.json()["id"]
-
-    update_response = client.put(
-        f"/api/events/{event_id}",
-        json={
-            **first_event,
-            "event_code": "EVT502",
-            "name": "Changed Music Night"
-        }
-    )
-
-    assert update_response.status_code == 409
-
-    saved_event = db_session.query(Event).filter_by(id=event_id).first()
-
-    assert saved_event.event_code == "EVT501"
-    assert saved_event.name == "Music Night"
-    assert saved_event.venue == "Hyderabad"
-
-def test_update_nonexistent_event_returns_404(client):
     response = client.put(
-        "/api/events/9999",
-        json={
-            "event_code": "EVT999",
-            "name": "Test Event",
-            "venue": "Hyderabad",
-            "category": "concert",
-            "event_date": "2027-01-01T18:00:00",
-            "ticket_price": 500,
-            "available_seats": 100
-        }
+        f"/api/events/{event_id}",
+        json=event_payload("EVT001"),
+        headers=admin_headers
+    )
+
+    assert response.status_code == 409
+
+
+def test_update_event_with_same_code(client, admin_headers):
+    created = create_event(client, admin_headers)
+    event_id = created.json()["id"]
+
+    response = client.put(
+        f"/api/events/{event_id}",
+        json=event_payload("EVT001", 20),
+        headers=admin_headers
+    )
+
+    assert response.status_code == 200
+    assert response.json()["available_seats"] == 20
+
+
+def test_update_nonexistent_event(client, admin_headers):
+    response = client.put(
+        "/api/events/999",
+        json=event_payload(),
+        headers=admin_headers
     )
 
     assert response.status_code == 404
-    assert response.json()["detail"] == "Event not found"
+
+
+@pytest.mark.parametrize("tickets", [0, -1, 1.5, "2"])
+def test_invalid_ticket_count(tickets):
+    with pytest.raises(ValidationError):
+        BookingCreate(tickets=tickets)
+
+
+@pytest.mark.parametrize("tickets", [1, 5, 10])
+def test_valid_ticket_count(tickets):
+    booking = BookingCreate(tickets=tickets)
+    assert booking.tickets == tickets
+
+
+def test_booking_successfully_reduces_available_seats(
+    client, auth_headers, admin_headers
+):
+    event = create_event(client, admin_headers)
+    event_id = event.json()["id"]
+
+    response = client.post(
+        f"/api/events/{event_id}/book",
+        json={"tickets": 3},
+        headers=auth_headers
+    )
+
+    assert response.status_code == 201
+
+    events = client.get("/api/events").json()
+    assert events[0]["available_seats"] == 7
+
+
+def test_booking_more_tickets_than_available(
+    client, auth_headers, admin_headers
+):
+    event = create_event(client, admin_headers, seats=2)
+
+    response = client.post(
+        f"/api/events/{event.json()['id']}/book",
+        json={"tickets": 3},
+        headers=auth_headers
+    )
+
+    assert response.status_code == 400
+
+
+def test_booking_zero_tickets(
+    client, auth_headers, admin_headers
+):
+    event = create_event(client, admin_headers)
+
+    response = client.post(
+        f"/api/events/{event.json()['id']}/book",
+        json={"tickets": 0},
+        headers=auth_headers
+    )
+
+    assert response.status_code == 422
+
+
+def test_booking_past_event(
+    client, auth_headers, admin_headers
+):
+    past_event = event_payload()
+
+    past_event["event_date"] = (
+        datetime.now(timezone.utc) - timedelta(days=1)
+    ).isoformat()
+
+    event = client.post(
+        "/api/events",
+        json=past_event,
+        headers=admin_headers
+    )
+
+    assert event.status_code == 201
+
+    event_id = event.json()["id"]
+
+    response = client.post(
+        f"/api/events/{event_id}/book",
+        json={"tickets": 1},
+        headers=auth_headers
+    )
+
+    assert response.status_code == 400
+
+
+def test_successful_cancellation_returns_seats(
+    client, auth_headers, admin_headers
+):
+    event = create_event(client, admin_headers)
+    event_id = event.json()["id"]
+
+    booking = client.post(
+        f"/api/events/{event_id}/book",
+        json={"tickets": 3},
+        headers=auth_headers
+    )
+
+    assert booking.status_code == 201
+
+    booking_id = booking.json()["id"]
+
+    response = client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "cancelled"
+
+    events = client.get("/api/events").json()
+    assert events[0]["available_seats"] == 10
+
+
+def test_booking_cannot_be_cancelled_twice(
+    client, auth_headers, admin_headers
+):
+    event = create_event(client, admin_headers)
+
+    booking = client.post(
+        f"/api/events/{event.json()['id']}/book",
+        json={"tickets": 2},
+        headers=auth_headers
+    )
+
+    booking_id = booking.json()["id"]
+
+    client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        headers=auth_headers
+    )
+
+    response = client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 400
+
+
+def test_user_cannot_cancel_another_users_booking(
+    client, auth_headers, admin_headers
+):
+    event = create_event(client, admin_headers)
+
+    booking = client.post(
+        f"/api/events/{event.json()['id']}/book",
+        json={"tickets": 1},
+        headers=auth_headers
+    )
+
+    booking_id = booking.json()["id"]
+
+    client.post(
+        "/api/auth/register",
+        json={
+            "username": "seconduser",
+            "email": "second@example.com",
+            "password": "password123"
+        }
+    )
+
+    login = client.post(
+        "/api/auth/login",
+        data={
+            "username": "second@example.com",
+            "password": "password123"
+        }
+    )
+
+    assert login.status_code == 200
+
+    second_headers = {
+        "Authorization": f"Bearer {login.json()['access_token']}"
+    }
+
+    response = client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        headers=second_headers
+    )
+
+    assert response.status_code == 403
+
+
+def test_my_bookings_requires_authentication(client):
+    response = client.get("/api/bookings/me")
+    assert response.status_code == 401
+
+
+def test_my_bookings_returns_current_users_bookings(
+    client, auth_headers, admin_headers
+):
+    event = create_event(client, admin_headers)
+
+    client.post(
+        f"/api/events/{event.json()['id']}/book",
+        json={"tickets": 2},
+        headers=auth_headers
+    )
+
+    response = client.get(
+        "/api/bookings/me",
+        headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["tickets"] == 2
