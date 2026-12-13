@@ -79,7 +79,7 @@ event-ticket-booking/
 ### 1. Clone the repository
 
 ```bash
-git clone <repository-url>
+git clone <https://github.com/sudheenabantu/event-ticket-booking.git>
 cd event-ticket-booking
 ```
 
@@ -185,7 +185,7 @@ It helped with:
 
 I used the guidance to implement, run, test, and debug the application. I reviewed the code and worked through the implementation to understand how the different components function together.
 
-**Reflection:** AI assistance helped me learn unfamiliar concepts and solve development problems more effectively. It also reinforced the importance of writing tests, validating requirements, and understanding the code rather than simply copying solutions.
+**Reflection**: AI assistance helped me learn unfamiliar concepts and solve development problems more effectively. It also reinforced the importance of writing tests, validating requirements, and understanding the code rather than simply copying solutions.
 
 ## Future Improvements
 
