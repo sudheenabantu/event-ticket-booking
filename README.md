@@ -193,3 +193,20 @@ I used the guidance to implement, run, test, and debug the application. I review
 - Automated deployment and CI/CD.
 - More comprehensive test coverage.
 - Email notifications for booking confirmations.
+
+## Application Screenshots
+
+### Events Homepage
+![Events Homepage](screenshots/event.png)
+
+### Event Details
+![Event Details](screenshots/event_details.png)
+
+### Login and Registration
+![Login and Registration](screenshots/login(or)registration.png)
+
+### My Bookings
+![My Bookings](screenshots/my_bookings.png)
+
+### Admin Dashboard
+![Admin Dashboard](screenshots/admin_dashboard.png)
